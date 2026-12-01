@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Twitter vs X 仕分けゲーム</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #0f1419;
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    #game-container {
+      position: relative;
+      width: 100%;
+      max-width: 480px;
+      height: 100vh;
+      /* 2:4:2 (25% : 50% : 25%) の3レーン背景 */
+      background: linear-gradient(
+        90deg,
+        #14171a 0%,
+        #14171a 25%,
+        #ffffff 25%,
+        #ffffff 75%,
+        #1d9bf0 75%,
+        #1d9bf0 100%
+      );
+      border-left: 1px solid #38444d;
+      border-right: 1px solid #38444d;
+      overflow: hidden;
+      transition: transform 0.05s;
+    }
+
+    /* ミス時の画面揺れ＆赤フラッシュ */
+    .shake {
+      animation: shakeAnim 0.3s ease-in-out;
+    }
+
+    @keyframes shakeAnim {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-8px); }
+      40% { transform: translateX(8px); }
+      60% { transform: translateX(-5px); }
+      80% { transform: translateX(5px); }
+    }
+
+    #damage-flash {
+      position: absolute;
+      inset: 0;
+      background: rgba(244, 33, 46, 0.35);
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease-out;
+      z-index: 18;
+    }
+
+    /* レーン境界線 */
+    .lane-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: rgba(0, 0, 0, 0.15);
+      z-index: 2;
+      pointer-events: none;
+    }
+    #divider-left { left: 25%; }
+    #divider-right { left: 75%; }
+
+    /* 上部ステータスバー */
+    #header {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      padding: 10px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: rgba(15, 20, 25, 0.94);
+      border-bottom: 1px solid #38444d;
+      z-index: 12;
+      gap: 6px;
+    }
+
+    .stat-group {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .stat-label {
+      font-size: 10px;
+      color: #8899a6;
+      letter-spacing: 0.5px;
+    }
+
+    .stat-main {
+      font-size: 18px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.2;
+    }
+
+    .stat-best {
+      font-size: 10px;
+      color: #ffd400;
+      font-variant-numeric: tabular-nums;
+    }
+
+    #lives-display {
+      font-size: 20px;
+      letter-spacing: 2px;
+      color: #f4212e;
+      text-shadow: 0 0 8px rgba(244, 33, 46, 0.5);
+    }
+
+    .heart-lost {
+      color: #38444d;
+      text-shadow: none;
+    }
+
+    /* 左右ゾーンガイド */
+    .zone-guide {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 25%;
+      text-align: center;
+      font-weight: 900;
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    #guide-left {
+      left: 0;
+      color: rgba(255, 255, 255, 0.35);
+      font-size: 24px;
+    }
+
+    #guide-right {
+      right: 0;
+      color: rgba(255, 255, 255, 0.55);
+      font-size: 18px;
+    }
+
+    /* デッドライン */
+    #deadline {
+      position: absolute;
+      bottom: 70px;
+      left: 25%;
+      width: 50%;
+      height: 3px;
+      background: repeating-linear-gradient(90deg, #f4212e, #f4212e 8px, transparent 8px, transparent 16px);
+      z-index: 5;
+    }
+
+    #deadline-text {
+      position: absolute;
+      bottom: 76px;
+      left: 25%;
+      width: 50%;
+      text-align: center;
+      font-size: 10px;
+      font-weight: bold;
+      color: #f4212e;
+      letter-spacing: 2px;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    /* 落ちてくる文字カード */
+    .letter-card {
+      position: absolute;
+      width: 64px;
+      height: 64px;
+      border-radius: 14px;
+      background-color: #ffffff;
+      border: 2px solid #cfd9de;
+      font-size: 36px;
+      font-weight: 900;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+      cursor: grab;
+      z-index: 8;
+    }
+
+    .letter-card:active {
+      cursor: grabbing;
+    }
+
+    /* 文字カラー（青：Twitter色 / 黒：X色） */
+    .color-blue {
+      color: #1d9bf0;
+    }
+    .color-black {
+      color: #0f1419;
+    }
+
+    /* 一番下のターゲットカード強調 */
+    .letter-card.target {
+      border: 3px solid #ffd400;
+      box-shadow: 0 0 16px rgba(255, 212, 0, 0.75);
+    }
+
+    /* スタート・リザルト画面 */
+    #overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(15, 20, 25, 0.94);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      padding: 20px;
+      text-align: center;
+      z-index: 25;
+      overflow-y: auto;
+    }
+
+    #overlay h1 {
+      font-size: 26px;
+      margin: 0 0 12px;
+    }
+
+    .rule-box {
+      background: #192734;
+      padding: 14px 18px;
+      border-radius: 12px;
+      margin: 10px 0 22px;
+      font-size: 14px;
+      line-height: 1.75;
+      border: 1px solid #38444d;
+      width: 100%;
+      max-width: 340px;
+    }
+
+    .x-badge {
+      background: #000;
+      color: #fff;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: bold;
+      border: 1px solid #536471;
+    }
+
+    .tw-badge {
+      background: #1d9bf0;
+      color: #fff;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: bold;
+    }
+
+    button {
+      background-color: #1d9bf0;
+      color: white;
+      border: none;
+      padding: 14px 42px;
+      font-size: 18px;
+      font-weight: bold;
+      border-radius: 9999px;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(29, 155, 240, 0.45);
+      transition: transform 0.1s;
+    }
+
+    button:active {
+      transform: scale(0.96);
+    }
+
+    /* リザルト＆称号デザイン */
+    #result-panel {
+      display: none;
+      width: 100%;
+      max-width: 350px;
+      margin-bottom: 22px;
+    }
+
+    .reason-text {
+      font-size: 13px;
+      color: #f4212e;
+      margin-bottom: 12px;
+      font-weight: bold;
+    }
+
+    .title-header {
+      font-size: 12px;
+      color: #8899a6;
+      letter-spacing: 3px;
+      margin-bottom: 6px;
+    }
+
+    /* ランク別称号バッジ */
+    .rank-box {
+      padding: 16px 14px;
+      border-radius: 14px;
+      margin-bottom: 16px;
+      font-size: 20px;
+      font-weight: 900;
+      position: relative;
+      overflow: hidden;
+    }
+
+    /* Rank 1: 0〜10 */
+    .rank-1 {
+      background: #192734;
+      border: 1px solid #38444d;
+      color: #cfd9de;
+    }
+
+    /* Rank 2: 11〜25 */
+    .rank-2 {
+      background: linear-gradient(135deg, #1e2d3d, #2c3e50);
+      border: 1px solid #5c768d;
+      color: #ffffff;
+    }
+
+    /* Rank 3: 26〜40 */
+    .rank-3 {
+      background: linear-gradient(135deg, #0d3b66, #1d9bf0);
+      border: 2px solid #71c9f8;
+      color: #ffffff;
+      box-shadow: 0 0 15px rgba(29, 155, 240, 0.45);
+    }
+
+    /* Rank 4: 41〜60 */
+    .rank-4 {
+      background: linear-gradient(135deg, #1d9bf0, #00ba7c);
+      border: 2px solid #a6f4c5;
+      color: #ffffff;
+      box-shadow: 0 0 22px rgba(29, 155, 240, 0.7);
+      animation: pulseGlow 1.8s infinite alternate;
+    }
+
+    /* Rank 5: 61〜80 */
+    .rank-5 {
+      background: linear-gradient(135deg, #7928ca, #ff0080);
+      border: 2px solid #ff7eb3;
+      color: #ffffff;
+      font-size: 23px;
+      box-shadow: 0 0 28px rgba(255, 0, 128, 0.75);
+      animation: pulseGlow 1.2s infinite alternate;
+    }
+
+    /* Rank 6: 81〜 (神) */
+    .rank-6 {
+      background: linear-gradient(135deg, #bf953f, #fcf6ba, #b38728, #fbf5b7, #aa771c);
+      border: 3px solid #ffffff;
+      color: #2b1d00;
+      font-size: 22px;
+      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.8);
+      box-shadow: 0 0 35px rgba(255, 215, 0, 0.95), 0 0 60px rgba(29, 155, 240, 0.6);
+      animation: godPulse 1s infinite alternate;
+    }
+
+    @keyframes pulseGlow {
+      from { transform: scale(1); }
+      to { transform: scale(1.03); }
+    }
+
+    @keyframes godPulse {
+      from { transform: scale(1); filter: brightness(1); }
+      to { transform: scale(1.05); filter: brightness(1.12); }
+    }
+
+    .score-summary {
+      background: #192734;
+      border: 1px solid #38444d;
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 16px;
+      font-weight: bold;
+      line-height: 1.8;
+    }
+
+    .update-badge {
+      display: inline-block;
+      background: #00ba7c;
+      color: #ffffff;
+      font-size: 11px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      margin-left: 6px;
+      vertical-align: middle;
+    }
+
+    /* 仕分けエフェクト */
+    .pop-text {
+      position: absolute;
+      font-weight: 900;
+      font-size: 18px;
+      pointer-events: none;
+      animation: fadeUp 0.45s ease-out forwards;
+      z-index: 16;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+    }
+
+    @keyframes fadeUp {
+      0% { opacity: 1; transform: translateY(0) scale(1); }
+      100% { opacity: 0; transform: translateY(-28px) scale(1.2); }
+    }
+
+    /* 紙吹雪パーティクル */
+    .confetti {
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      z-index: 30;
+      pointer-events: none;
+      animation: confettiFall 2.2s linear forwards;
+    }
+
+    @keyframes confettiFall {
+      0% { transform: translateY(-20px) rotate(0deg); opacity: 1; }
+      100% { transform: translateY(100vh) rotate(720deg); opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="game-container">
+  <div id="damage-flash"></div>
+  <div id="divider-left" class="lane-divider"></div>
+  <div id="divider-right" class="lane-divider"></div>
+
+  <!-- 上部ステータス -->
+  <div id="header">
+    <div class="stat-group">
+      <span class="stat-label">TIME</span>
+      <span class="stat-main" id="current-time">0.00s</span>
+      <span class="stat-best" id="best-time">BEST: 0.00s</span>
+    </div>
+
+    <div id="lives-display">♥♥♥</div>
+
+    <div class="stat-group" style="text-align: right;">
+      <span class="stat-label">COUNT</span>
+      <span class="stat-main" id="current-count">0</span>
+      <span class="stat-best" id="best-count">BEST: 0</span>
+    </div>
+  </div>
+
+  <!-- 左右ガイド -->
+  <div id="guide-left" class="zone-guide">←<br>X</div>
+  <div id="guide-right" class="zone-guide">→<br>Twitter</div>
+
+  <!-- デッドライン -->
+  <div id="deadline-text">DEAD LINE</div>
+  <div id="deadline"></div>
+
+  <!-- スタート＆リザルト画面 -->
+  <div id="overlay">
+    <h1 id="overlay-title">Twitter vs X 仕分け</h1>
+
+    <div id="result-panel">
+      <div class="reason-text" id="gameover-reason"></div>
+      <div class="title-header">称号</div>
+      <div id="rank-display" class="rank-box rank-1">「Xから始めた人」</div>
+      <div class="score-summary" id="score-summary"></div>
+    </div>
+
+    <div class="rule-box" id="rule-box">
+      <div><span class="x-badge">X</span> は <strong>← 左レーン</strong> へ</div>
+      <div><span class="tw-badge">T w i t e r</span> は <strong>→ 右レーン</strong> へ</div>
+      <div style="font-size: 12px; color: #ffd400; margin-top: 8px;">
+        ⚠ 12秒〜 色反転フェイク出現！<br>
+        ⚠ 20秒〜 2個同時 / 30秒〜 3個同時出現！
+      </div>
+      <div style="font-size: 11px; color: #8899a6; margin-top: 6px;">
+        ※PCはドラッグ or ← →キー操作対応
+      </div>
+    </div>
+
+    <button id="start-btn">スタート</button>
+  </div>
+</div>
+
+<script>
+  const container = document.getElementById('game-container');
+  const damageFlash = document.getElementById('damage-flash');
+  const currentTimeEl = document.getElementById('current-time');
+  const bestTimeEl = document.getElementById('best-time');
+  const currentCountEl = document.getElementById('current-count');
+  const bestCountEl = document.getElementById('best-count');
+  const livesDisplay = document.getElementById('lives-display');
+
+  const overlay = document.getElementById('overlay');
+  const overlayTitle = document.getElementById('overlay-title');
+  const ruleBox = document.getElementById('rule-box');
+  const resultPanel = document.getElementById('result-panel');
+  const gameoverReasonEl = document.getElementById('gameover-reason');
+  const rankDisplayEl = document.getElementById('rank-display');
+  const scoreSummaryEl = document.getElementById('score-summary');
+  const startBtn = document.getElementById('start-btn');
+
+  const TWITTER_CHARS = ['T', 'w', 'i', 't', 'e', 'r'];
+
+  let isPlaying = false;
+  let startTime = 0;
+  let elapsedTime = 0;
+  let sortedCount = 0;
+  let lives = 3;
+
+  let bestTime = parseFloat(localStorage.getItem('tw_x_best_time_v2')) || 0;
+  let bestCount = parseInt(localStorage.getItem('tw_x_best_count_v2'), 10) || 0;
+  bestTimeEl.textContent = `BEST: ${bestTime.toFixed(2)}s`;
+  bestCountEl.textContent = `BEST: ${bestCount}`;
+
+  let items = [];
+  let lastSpawnTime = 0;
+  let animationFrameId = null;
+
+  let activeItem = null;
+  let startX = 0;
+  let currentOffsetX = 0;
+
+  function updateLivesUI() {
+    let html = '';
+    for (let i = 0; i < 3; i++) {
+      if (i < lives) {
+        html += '♥';
+      } else {
+        html += '<span class="heart-lost">♥</span>';
+      }
+    }
+    livesDisplay.innerHTML = html;
+  }
+
+  function startGame() {
+    items.forEach(item => item.el.remove());
+    items = [];
+    activeItem = null;
+
+    // 紙吹雪が残っていれば削除
+    document.querySelectorAll('.confetti').forEach(el => el.remove());
+
+    isPlaying = true;
+    lives = 3;
+    sortedCount = 0;
+    elapsedTime = 0;
+    updateLivesUI();
+    currentCountEl.textContent = '0';
+    currentTimeEl.textContent = '0.00s';
+
+    startTime = performance.now();
+    lastSpawnTime = startTime - 1800; // 開始すぐ出現
+    overlay.style.display = 'none';
+
+    animationFrameId = requestAnimationFrame(gameLoop);
+  }
+
+  function spawnWave(elapsedSec) {
+    // 同時出現数の決定（20秒で最大2個、30秒で最大3個、上限3個）
+    let spawnCount = 1;
+    if (elapsedSec >= 30) {
+      const r = Math.random();
+      if (r < 0.30) spawnCount = 3;
+      else if (r < 0.70) spawnCount = 2;
+    } else if (elapsedSec >= 20) {
+      if (Math.random() < 0.45) spawnCount = 2;
+    }
+
+    const containerWidth = container.clientWidth;
+    const laneLeft = containerWidth * 0.25;
+    const laneWidth = containerWidth * 0.50;
+    const cardSize = 64;
+
+    // 中央レーン(50%幅)を分割して重ならないX座標を計算
+    const slotWidth = laneWidth / spawnCount;
+
+    for (let s = 0; s < spawnCount; s++) {
+      // 50%でX、50%でTwitter6文字からランダム
+      const isX = Math.random() < 0.5;
+      const char = isX
+        ? 'X'
+        : TWITTER_CHARS[Math.floor(Math.random() * TWITTER_CHARS.length)];
+
+      // 12秒経過で色反転フェイク出現（時間経過で確率上昇、最大45%）
+      let isFakeColor = false;
+      if (elapsedSec >= 12) {
+        const fakeProb = Math.min(0.45, 0.15 + (elapsedSec - 12) * 0.012);
+        if (Math.random() < fakeProb) {
+          isFakeColor = true;
+        }
+      }
+
+      // 基本色：Xは黒、Twitterは青。フェイク時は逆転
+      const isBlue = isX ? isFakeColor : !isFakeColor;
+
+      const el = document.createElement('div');
+      el.className = `letter-card ${isBlue ? 'color-blue' : 'color-black'}`;
+      el.textContent = char;
+
+      const minX = laneLeft + s * slotWidth + 4;
+      const maxX = Math.max(minX, laneLeft + (s + 1) * slotWidth - cardSize - 4);
+      const x = minX + Math.random() * (maxX - minX);
+      const y = 68;
+
+      el.style.left = `${x}px`;
+      el.style.top = `${y}px`;
+
+      const itemObj = {
+        id: Math.random(),
+        char: char,
+        isX: isX,
+        x: x,
+        y: y,
+        el: el
+      };
+
+      el.addEventListener('pointerdown', (e) => {
+        if (!isPlaying) return;
+        activeItem = itemObj;
+        startX = e.clientX;
+        currentOffsetX = 0;
+        el.setPointerCapture(e.pointerId);
+      });
+
+      el.addEventListener('pointermove', (e) => {
+        if (!isPlaying || activeItem !== itemObj) return;
+        currentOffsetX = e.clientX - startX;
+        const rotate = currentOffsetX * 0.14;
+        el.style.transform = `translateX(${currentOffsetX}px) rotate(${rotate}deg)`;
+
+        if (currentOffsetX < -52) {
+          judgeItem(itemObj, 'left');
+          activeItem = null;
+        } else if (currentOffsetX > 52) {
+          judgeItem(itemObj, 'right');
+          activeItem = null;
+        }
+      });
+
+      el.addEventListener('pointerup', () => {
+        if (activeItem === itemObj) {
+          el.style.transform = 'translateX(0px) rotate(0deg)';
+          activeItem = null;
+        }
+      });
+
+      container.appendChild(el);
+      items.push(itemObj);
+    }
+  }
+
+  function judgeItem(item, direction) {
+    // すでに消去済みの場合は無視
+    if (!items.some(i => i.id === item.id)) return;
+
+    const isCorrect = (item.isX && direction === 'left') || (!item.isX && direction === 'right');
+
+    item.el.remove();
+    items = items.filter(i => i.id !== item.id);
+
+    if (isCorrect) {
+      sortedCount++;
+      currentCountEl.textContent = sortedCount;
+      showPopText(
+        item.x + 12,
+        item.y,
+        direction === 'left' ? 'X!' : 'Twitter!',
+        direction === 'left' ? '#ffffff' : '#1d9bf0'
+      );
+    } else {
+      loseLife(`「${item.char}」を逆に仕分けました！`);
+    }
+  }
+
+  function loseLife(reason) {
+    lives--;
+    updateLivesUI();
+
+    // 赤フラッシュ＆画面シェイク
+    damageFlash.style.opacity = '1';
+    setTimeout(() => { damageFlash.style.opacity = '0'; }, 200);
+    container.classList.remove('shake');
+    void container.offsetWidth;
+    container.classList.add('shake');
+
+    if (lives <= 0) {
+      gameOver(reason);
+    }
+  }
+
+  function showPopText(x, y, text, color) {
+    const pop = document.createElement('div');
+    pop.className = 'pop-text';
+    pop.textContent = text;
+    pop.style.left = `${x}px`;
+    pop.style.top = `${y}px`;
+    pop.style.color = color;
+    container.appendChild(pop);
+    setTimeout(() => pop.remove(), 450);
+  }
+
+  function gameLoop(now) {
+    if (!isPlaying) return;
+
+    elapsedTime = (now - startTime) / 1000;
+    currentTimeEl.textContent = elapsedTime.toFixed(2) + 's';
+
+    // マイルドかつテンポの良い難易度カーブ
+    const spawnInterval = Math.max(550, 2200 - elapsedTime * 28);
+    const fallSpeed = 2.1 + elapsedTime * 0.032;
+
+    if (now - lastSpawnTime >= spawnInterval) {
+      spawnWave(elapsedTime);
+      lastSpawnTime = now;
+    }
+
+    const deadlineY = container.clientHeight - 70 - 64;
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      item.y += fallSpeed;
+      item.el.style.top = `${item.y}px`;
+
+      if (i === 0) {
+        item.el.classList.add('target');
+      } else {
+        item.el.classList.remove('target');
+      }
+
+      if (item.y >= deadlineY) {
+        const missedChar = item.char;
+        item.el.remove();
+        items.splice(i, 1);
+        i--;
+        loseLife(`「${missedChar}」がラインを超えました！`);
+        if (!isPlaying) return;
+      }
+    }
+
+    animationFrameId = requestAnimationFrame(gameLoop);
+  }
+
+  function getTitleRank(count) {
+    if (count <= 10) return { title: '「Xから始めた人」', className: 'rank-1', confetti: false };
+    if (count <= 25) return { title: '「引リツ多めな人」', className: 'rank-2', confetti: false };
+    if (count <= 40) return { title: '「インスタを捨てた人」', className: 'rank-3', confetti: false };
+    if (count <= 60) return { title: '「あの青い鳥が忘れられない」', className: 'rank-4', confetti: false };
+    if (count <= 80) return { title: '「ツイ廃」', className: 'rank-5', confetti: false };
+    return { title: '「Twitterと結婚した神」', className: 'rank-6', confetti: true };
+  }
+
+  function spawnConfetti() {
+    const colors = ['#ffd700', '#1d9bf0', '#ffffff', '#00ba7c', '#ff0080'];
+    for (let i = 0; i < 45; i++) {
+      const c = document.createElement('div');
+      c.className = 'confetti';
+      c.style.left = Math.random() * 100 + '%';
+      c.style.top = '-10px';
+      c.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+      c.style.animationDelay = (Math.random() * 1.2) + 's';
+      overlay.appendChild(c);
+    }
+  }
+
+  function gameOver(reason) {
+    isPlaying = false;
+    cancelAnimationFrame(animationFrameId);
+
+    let isTimeUpdated = false;
+    let isCountUpdated = false;
+
+    if (elapsedTime > bestTime) {
+      bestTime = elapsedTime;
+      localStorage.setItem('tw_x_best_time_v2', bestTime.toFixed(2));
+      bestTimeEl.textContent = `BEST: ${bestTime.toFixed(2)}s`;
+      isTimeUpdated = true;
+    }
+
+    if (sortedCount > bestCount) {
+      bestCount = sortedCount;
+      localStorage.setItem('tw_x_best_count_v2', bestCount);
+      bestCountEl.textContent = `BEST: ${bestCount}`;
+      isCountUpdated = true;
+    }
+
+    const rank = getTitleRank(sortedCount);
+
+    overlayTitle.textContent = 'GAME OVER';
+    ruleBox.style.display = 'none';
+    resultPanel.style.display = 'block';
+
+    gameoverReasonEl.textContent = reason;
+    rankDisplayEl.textContent = rank.title;
+    rankDisplayEl.className = `rank-box ${rank.className}`;
+
+    const updateBadge = isCountUpdated ? '<span class="update-badge">更新！</span>' : '';
+    scoreSummaryEl.innerHTML = `
+      <div>タイム ${elapsedTime.toFixed(2)}秒 仕分け数 ${sortedCount}文字</div>
+      <div style="margin-top: 6px; color: #ffd400;">
+        自己ベスト ${bestCount}個${updateBadge}
+      </div>
+    `;
+
+    if (rank.confetti) {
+      spawnConfetti();
+    }
+
+    startBtn.textContent = 'もう一回遊ぶ';
+    overlay.style.display = 'flex';
+  }
+
+  // キーボード左右キー操作（一番下のターゲットカードを仕分け）
+  window.addEventListener('keydown', (e) => {
+    if (!isPlaying || items.length === 0) return;
+    const targetItem = items[0];
+    if (e.key === 'ArrowLeft') {
+      judgeItem(targetItem, 'left');
+    } else if (e.key === 'ArrowRight') {
+      judgeItem(targetItem, 'right');
+    }
+  });
+
+  startBtn.addEventListener('click', startGame);
+</script>
+
+</body>
+</html>
